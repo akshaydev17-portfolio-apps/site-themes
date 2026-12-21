@@ -5,7 +5,7 @@
   "private": true,
   "license": "UNLICENSED",
   "type": "module",
-  "repository": "github:akshayDev17/site-themes",
+  "repository": "github:akshaydev17-portfolio-apps/site-themes",
   "files": ["dist"],
   "sideEffects": ["*.css"],
   "main": "./dist/index.js",

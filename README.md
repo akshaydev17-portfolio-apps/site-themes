@@ -71,10 +71,10 @@ Accepted limits: the Cloudflare Access login pages cannot follow the theme. An i
 Install straight from GitHub. The npm registry is not involved, and the package is never published there (`"private": true`).
 
 ```sh
-npm install github:akshayDev17/site-themes#v0.2.0
+npm install github:akshaydev17-portfolio-apps/site-themes#v0.2.0
 ```
 
-This writes `"site-themes": "github:akshayDev17/site-themes#v0.2.0"` into the app's `package.json`.
+This writes `"site-themes": "github:akshaydev17-portfolio-apps/site-themes#v0.2.0"` into the app's `package.json`.
 
 **Built output is committed.** `dist/` (JS, `.d.ts` and `themes.css`) is checked in, and the package has no `prepare` or `install` script. A git install therefore copies ready files with no build step, and no TypeScript runs on the app side. CI fails any PR whose committed `dist/` does not match a fresh build.
 
@@ -178,7 +178,7 @@ The CSS, the boot script's id list and the picker's options all derive from the 
 ## Releases and version-bump PRs
 
 - A release is a git tag `vX.Y.Z` on `main`, matching `version` in `package.json`. Nothing is published to npm.
-- Each app pins a tag in its `package.json` and gets an automated bump PR when a newer tag lands. The recommended setup is Renovate in each app. Its npm manager updates `github:owner/repo#vX.Y.Z` dependencies to newer semver tags. A small scheduled workflow that compares the pinned tag with `gh api repos/akshayDev17/site-themes/tags` and opens a PR also works.
+- Each app pins a tag in its `package.json` and gets an automated bump PR when a newer tag lands. The recommended setup is Renovate in each app. Its npm manager updates `github:owner/repo#vX.Y.Z` dependencies to newer semver tags. A small scheduled workflow that compares the pinned tag with `gh api repos/akshaydev17-portfolio-apps/site-themes/tags` and opens a PR also works.
 - Each app sets up its bump automation in its own wiring PR. It does not live in this repository.
 - After a bump, the app rebuilds and redeploys. That is the only way a new theme reaches it, because nothing is fetched at runtime.
 
