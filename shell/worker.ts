@@ -14,11 +14,20 @@
 //   akshayprabhakant.com/. The homepage is composed from GitHub Pages and fails
 //   open to the Pages response unchanged. It is served on HOME_ORIGIN's host
 //   only: elsewhere (workers.dev, a preview URL) / is a 404 like any non-file.
+// - The pre-prod copy (wrangler.jsonc env.preprod, Worker site-shell-preprod)
+//   is this same code with PREPROD_HOST set. It holds that whole hostname as a
+//   Custom Domain and has no route on the live host. There / is the live
+//   homepage composed by this copy, every composed page carries the PRE-PROD
+//   ribbon, and any path that is neither / nor a /_site/ file is a 404
+//   (preprod.ts).
 import { WorkerEntrypoint } from 'cloudflare:workers';
 import { composeResponse, type Build, type ComposeOptions } from './compose';
 import generated from './generated/build.json';
+import { HOME_REQUEST_HEADERS, withRibbon } from './preprod';
 
 const build: Build & { apps: { json: string; etag: string } } = generated;
+/** What the pre-prod copy composes with: the same build plus the ribbon. */
+const preprodBuild = withRibbon(build);
 /** Not a file under /_site/<id>/, so it is not immutable: see appsJson(). */
 const APPS_JSON = '/_site/apps.json';
 
@@ -34,15 +43,24 @@ export interface Env {
    * Where the homepage is built and served: GitHub Pages behind
    * https://akshayprabhakant.com. On the zone's exact `/` route, a fetch to
    * the same zone goes to the DNS origin (Pages), never back to this Worker.
-   * The homepage is served only to requests for this host.
+   * The homepage is served only to requests for this host, unless PREPROD_HOST
+   * is set.
    */
   HOME_ORIGIN: string;
+  /**
+   * Set only on the pre-prod copy (env.preprod): its hostname. The homepage is
+   * then served to requests for this host instead of HOME_ORIGIN's (it is still
+   * fetched from HOME_ORIGIN: the homepage has no pre-prod copy), and every
+   * composed page carries the PRE-PROD ribbon.
+   */
+  PREPROD_HOST?: string;
 }
 
 export default class SiteShell extends WorkerEntrypoint<Env> {
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
-    if (url.pathname === '/' && url.host === new URL(this.env.HOME_ORIGIN).host) return this.home(request, url);
+    const homeHost = this.env.PREPROD_HOST || new URL(this.env.HOME_ORIGIN).host;
+    if (url.pathname === '/' && url.host === homeHost) return this.home(request, url);
     if (url.pathname === APPS_JSON) return appsJson(request, build.apps);
     if (url.pathname.startsWith('/_site/')) {
       const res = await this.env.ASSETS.fetch(request);
@@ -55,7 +73,11 @@ export default class SiteShell extends WorkerEntrypoint<Env> {
   }
 
   async compose(response: Response, opts: ComposeOptions): Promise<Response> {
-    return composeResponse(response, { ...opts, assetBase: this.env.ASSET_BASE ?? opts.assetBase }, build);
+    return composeResponse(response, { ...opts, assetBase: this.env.ASSET_BASE ?? opts.assetBase }, this.build());
+  }
+
+  private build(): Build {
+    return this.env.PREPROD_HOST ? preprodBuild : build;
   }
 
   /**
@@ -67,11 +89,11 @@ export default class SiteShell extends WorkerEntrypoint<Env> {
   private async home(request: Request, url: URL): Promise<Response> {
     this.ctx.passThroughOnException();
     const origin = new URL(`${url.pathname}${url.search}`, this.env.HOME_ORIGIN);
-    const upstream = () => fetch(new Request(origin, homeRequest(request)));
+    const upstream = () => fetch(new Request(origin, homeRequest(request, Boolean(this.env.PREPROD_HOST))));
     if (request.method !== 'GET') return upstream();
     try {
       const res = await upstream();
-      return composeResponse(res, { app: 'home', assetBase: this.env.ASSET_BASE ?? '/_site/' }, build);
+      return composeResponse(res, { app: 'home', assetBase: this.env.ASSET_BASE ?? '/_site/' }, this.build());
     } catch (err) {
       console.error('site-shell: homepage compose failed, serving GitHub Pages unchanged:', String(err));
       return upstream();
@@ -106,9 +128,16 @@ function appsJson(request: Request, apps: { json: string; etag: string }): Respo
  * reaches the browser as one, and no conditional headers on a GET, so Pages
  * answers 200 with a page to compose (a composed page carries no validator, and
  * a 304 would revalidate a copy cached before this route existed).
+ *
+ * On the pre-prod copy the request leaves the pre-prod host for the live one,
+ * so only HOME_REQUEST_HEADERS go with it: never the cookie or the Cloudflare
+ * Access headers that pass the pre-prod sign-in gate (preprod.ts).
  */
-function homeRequest(request: Request): RequestInit {
-  const headers = new Headers(request.headers);
+function homeRequest(request: Request, preprod: boolean): RequestInit {
+  const headers = new Headers(preprod ? HOME_REQUEST_HEADERS.flatMap((name) => {
+    const value = request.headers.get(name);
+    return value === null ? [] : [[name, value] as [string, string]];
+  }) : request.headers);
   if (request.method === 'GET') {
     headers.delete('if-none-match');
     headers.delete('if-modified-since');

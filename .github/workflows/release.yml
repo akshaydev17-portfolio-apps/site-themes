@@ -1,0 +1,38 @@
+# Releases site-shell: promotes one commit from pre-prod to the live Worker.
+#
+#   gh workflow run release.yml --ref main -f sha=<full commit sha>
+#
+# The commit is the one pre-prod is running (`portfolio-app status --env preprod`
+# prints it; so does the last deploy run's summary). Left empty, `sha` is the
+# commit this run was started on, main's head, which is the same commit whenever
+# the last merge touched the shell. Any other commit is refused: deploy.yml runs
+# the release gate before it deploys `production`, and the gate passes only when
+# the commit is on main, GitHub's newest preprod deployment of it succeeded, and
+# Cloudflare says site-shell-preprod is running it now. deploy.yml then checks
+# out exactly that commit, builds it, deploys it to site-shell tagged with the
+# sha, and requires Cloudflare to read the sha back.
+#
+# Nothing else deploys the live Worker: a merge to main reaches pre-prod only.
+name: release
+
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: The full commit sha pre-prod is running (empty = the commit this run is started on)
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  production:
+    permissions:
+      contents: read
+      deployments: read
+    uses: ./.github/workflows/deploy.yml
+    with:
+      environment: production
+      sha: ${{ inputs.sha || github.sha }}
+    secrets: inherit

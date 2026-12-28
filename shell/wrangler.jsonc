@@ -46,5 +46,34 @@
     // there is no index.html, so / always reaches the Worker.
   },
 
-  "observability": { "enabled": true }
+  "observability": { "enabled": true },
+
+  "env": {
+    // The pre-prod copy: Worker site-shell-preprod (wrangler appends the
+    // environment's name). It holds the whole pre-prod hostname as a Custom
+    // Domain, so Cloudflare makes the DNS record and the certificate, and every
+    // path there that no app's route claims lands here: / is the homepage
+    // through this copy, /_site/* its shared files, anything else a 404. One
+    // Cloudflare Access app covers that whole hostname, so nothing here is
+    // public. It has no route on the live host.
+    // Wrangler copies routes, workers_dev, preview_urls and triggers from the
+    // top level into an environment that does not state them, and copies no
+    // var: so every one of them is stated here. The deploy workflow's check-env
+    // step refuses this file if one goes missing.
+    "preprod": {
+      "routes": [{ "pattern": "preprod.akshayprabhakant.com", "custom_domain": true }],
+      // No address outside the sign-in gate.
+      "workers_dev": false,
+      "preview_urls": false,
+      "triggers": { "crons": [] },
+      "vars": {
+        "ASSET_BASE": "/_site/",
+        // The homepage has no pre-prod copy: this one composes the live page.
+        "HOME_ORIGIN": "https://akshayprabhakant.com",
+        // Marks the pre-prod copy: the homepage is served on this host instead
+        // of HOME_ORIGIN's, and every composed page carries the PRE-PROD ribbon.
+        "PREPROD_HOST": "preprod.akshayprabhakant.com"
+      }
+    }
+  }
 }

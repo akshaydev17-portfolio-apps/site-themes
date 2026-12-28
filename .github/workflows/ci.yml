@@ -22,6 +22,17 @@ jobs:
         run: npm test
       - name: Contrast gate (report section 3.5.5 thresholds)
         run: npm run check:contrast
+      # Wrangler copies the live routes into an environment that does not state
+      # its own, so a pull request is refused here, before anything can deploy,
+      # if env.preprod of the Worker config could touch a live resource. The
+      # check reads the file only and needs no token. The harness under
+      # shell/test-harness/ holds other wrangler.jsonc files that are never
+      # deployed, so the one Worker config is named.
+      - name: The pre-prod environment shares nothing with the live Worker (portfolio-app check-env)
+        uses: akshaydev17-portfolio-apps/my-skills-package/actions/check-env@v1
+        with:
+          domain: akshayprabhakant.com
+          wrangler: shell/wrangler.jsonc
       - name: Committed dist/ and site-shell build match the catalogue
         run: |
           if [ -n "$(git status --porcelain -- dist shell/generated shell/public)" ]; then
@@ -40,7 +51,11 @@ jobs:
         run: npm run test:row
       - name: theme picker in both themes (headless Chrome; chevron padding, open list, keyboard, pointer)
         run: npm run test:picker
-      - name: Bundle site-shell exactly as a deploy would (nothing is uploaded)
+      - name: pre-prod ribbon at 1440 and 390x844 in both themes (headless Chrome; drawn, moves nothing, takes no clicks)
+        run: npm run test:ribbon
+      - name: Bundle site-shell exactly as a deploy would, for the live Worker and for pre-prod (nothing is uploaded)
         env:
           WRANGLER_SEND_METRICS: 'false'
-        run: npx wrangler deploy --dry-run --outdir "$RUNNER_TEMP/site-shell" -c shell/wrangler.jsonc
+        run: |
+          npx wrangler deploy --dry-run --outdir "$RUNNER_TEMP/site-shell" -c shell/wrangler.jsonc
+          npx wrangler deploy --dry-run --outdir "$RUNNER_TEMP/site-shell-preprod" -c shell/wrangler.jsonc --env preprod

@@ -33,6 +33,7 @@
     "test:shell": "node --test shell/test-harness/harness.test.mjs",
     "test:row": "node --test shell/test-harness/row.browser.test.mjs",
     "test:picker": "node --test shell/test-harness/picker.browser.test.mjs",
+    "test:ribbon": "node --test shell/test-harness/ribbon.browser.test.mjs",
     "check:contrast": "tsc -p tsconfig.tools.json && node build/scripts/check-contrast.js",
     "dev:shell": "wrangler dev -c shell/wrangler.jsonc"
   },

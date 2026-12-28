@@ -1,37 +1,28 @@
-# Uploads and deploys the site-shell Worker (shell/). A deploy also attaches its
-# two routes from shell/wrangler.jsonc: akshayprabhakant.com/_site/* (the shared
-# files) and the exact akshayprabhakant.com/ (the homepage, composed from GitHub
-# Pages).
+# The site-shell Worker (shell/) on a pull request and on a merge to main.
 #
 # - pull_request (this repo's branches): `wrangler versions upload` with a per-PR
 #   alias. The version is NOT deployed; it answers only at its own Version URL,
 #   https://pr-<n>-site-shell.<workers.dev subdomain>.workers.dev. Apps bound to
-#   site-shell keep calling the deployed version. Until the Worker exists (the
-#   first merge to main creates it) the PR run skips the upload and smoke test
-#   with a notice.
-# - push to main, or a manual run on main: `wrangler deploy`, live at
-#   site-shell.<subdomain>.workers.dev, on the two routes, and to every app that
-#   binds SHELL. Attaching the routes needs the token to edit Workers routes on
-#   the akshayprabhakant.com zone. The run then checks, through the Cloudflare
-#   API, that site-shell owns exactly those two routes (README "Deploying
-#   site-shell" lists the token permissions this needs).
+#   site-shell keep calling the deployed version. This is a quick look at the
+#   shared files, outside pre-prod: a preview version has no routes and no / page.
+# - push to main: deploy.yml with `preprod`. The merge commit goes to the pre-prod
+#   copy, site-shell-preprod, on https://preprod.akshayprabhakant.com, and
+#   nowhere else. The live Worker site-shell is not deployed by a merge: it
+#   changes only when release.yml promotes a commit pre-prod is running
+#   (README "Deploying site-shell").
 #
-# Uses the GitHub environment `production` (the place the app repos keep theirs):
-# secrets CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID, and the variable
-# WORKERS_DEV_SUBDOMAIN. Until both secrets exist the job reports a notice and
-# skips everything after the check, and the run stays green; once they exist,
-# run this workflow on main by hand (Actions → site-shell → Run workflow) to
-# deploy without waiting for the next change. ci.yml builds and tests
-# site-shell either way.
+# The pull-request job uses the GitHub environment `production` (the preview is a
+# version of the live Worker): secrets CLOUDFLARE_API_TOKEN and
+# CLOUDFLARE_ACCOUNT_ID, and the variable WORKERS_DEV_SUBDOMAIN. ci.yml builds and
+# tests site-shell either way.
 name: site-shell
 
 on:
   pull_request:
-    paths: ['src/**', 'shell/**', 'scripts/build-shell.ts', 'scripts/check-routes.ts', 'package.json', 'package-lock.json', '.github/workflows/site-shell.yml']
+    paths: ['src/**', 'shell/**', 'scripts/build-shell.ts', 'scripts/check-routes.ts', 'scripts/smoke.sh', 'package.json', 'package-lock.json', '.github/workflows/site-shell.yml', '.github/workflows/deploy.yml']
   push:
     branches: [main]
-    paths: ['src/**', 'shell/**', 'scripts/build-shell.ts', 'scripts/check-routes.ts', 'package.json', 'package-lock.json', '.github/workflows/site-shell.yml']
-  workflow_dispatch:
+    paths: ['src/**', 'shell/**', 'scripts/build-shell.ts', 'scripts/check-routes.ts', 'scripts/smoke.sh', 'package.json', 'package-lock.json', '.github/workflows/site-shell.yml', '.github/workflows/deploy.yml']
 
 permissions:
   contents: read
@@ -48,8 +39,8 @@ jobs:
     steps:
       - run: echo "::notice title=site-shell not uploaded::Pull requests from forks get no deploy secrets. ci.yml still builds and tests site-shell."
 
-  upload:
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+  preview:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     environment: production
     permissions:
@@ -61,13 +52,11 @@ jobs:
       WORKERS_DEV_SUBDOMAIN: ${{ vars.WORKERS_DEV_SUBDOMAIN }}
       WRANGLER_SEND_METRICS: 'false'
     steps:
-      - name: Check the deploy secrets and the target
+      - name: Check the deploy secrets
         id: gate
-        env:
-          EVENT: ${{ github.event_name }}
         run: |
           if [ -z "$CLOUDFLARE_API_TOKEN" ] && [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
-            msg="CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID are not set in the production environment yet, so site-shell was not uploaded or deployed (ci.yml built and tested it). Once they are set, run this workflow on main to deploy."
+            msg="CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID are not set in the production environment yet, so no preview version was uploaded (ci.yml built and tested site-shell)."
             echo "::notice title=site-shell not uploaded::$msg"
             echo "$msg" >> "$GITHUB_STEP_SUMMARY"
             echo "ready=false" >> "$GITHUB_OUTPUT"
@@ -75,10 +64,6 @@ jobs:
           fi
           if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
             echo "::error title=site-shell secrets incomplete::Only one of CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID is set in the production environment. Set both, or neither."
-            exit 1
-          fi
-          if [ "$EVENT" != "pull_request" ] && [ "$GITHUB_REF" != "refs/heads/main" ]; then
-            echo "::error title=site-shell not deployed::Deploys run from main only; this run is on $GITHUB_REF."
             exit 1
           fi
           echo "ready=true" >> "$GITHUB_OUTPUT"
@@ -101,10 +86,9 @@ jobs:
             exit 1
           fi
 
-      - name: Check that the Worker exists (PR)
-        # `wrangler versions upload` needs an existing Worker; the first merge to
-        # main creates it with `wrangler deploy`.
-        if: steps.gate.outputs.ready == 'true' && github.event_name == 'pull_request'
+      - name: Check that the Worker exists
+        # `wrangler versions upload` needs an existing Worker.
+        if: steps.gate.outputs.ready == 'true'
         id: worker
         run: |
           status=$(curl -sS -o /dev/null -w '%{http_code}' \
@@ -113,14 +97,14 @@ jobs:
           case "$status" in
             200) echo "exists=true" >> "$GITHUB_OUTPUT" ;;
             404)
-              msg="Worker site-shell does not exist yet, so no preview version was uploaded or smoke-tested (ci.yml built and tested it). The first merge to main creates it with wrangler deploy."
+              msg="Worker site-shell does not exist yet, so no preview version was uploaded or smoke-tested (ci.yml built and tested it)."
               echo "::notice title=site-shell preview skipped::$msg"
               echo "$msg" >> "$GITHUB_STEP_SUMMARY"
               echo "exists=false" >> "$GITHUB_OUTPUT" ;;
             *) echo "::error::Could not check whether Worker site-shell exists (Cloudflare API HTTP $status)"; exit 1 ;;
           esac
 
-      - name: Upload a preview version (PR)
+      - name: Upload a preview version
         if: steps.worker.outputs.exists == 'true'
         id: preview
         env:
@@ -137,58 +121,13 @@ jobs:
           [ -n "$url" ] || { echo "::error::no Version URL: set WORKERS_DEV_SUBDOMAIN or check wrangler's output"; exit 1; }
           echo "url=$url" >> "$GITHUB_OUTPUT"
 
-      - name: Deploy (main)
-        if: steps.gate.outputs.ready == 'true' && github.event_name != 'pull_request'
-        id: deploy
-        run: |
-          out=$(npx wrangler deploy -c shell/wrangler.jsonc --message "main ${GITHUB_SHA::7}" 2>&1) || { echo "$out"; exit 1; }
-          echo "$out"
-          if [ -n "$WORKERS_DEV_SUBDOMAIN" ]; then
-            url="https://site-shell.$WORKERS_DEV_SUBDOMAIN.workers.dev"
-          else
-            url=$(printf '%s\n' "$out" | grep -oE 'https://site-shell\.[a-z0-9-]+\.workers\.dev' | head -1)
-          fi
-          [ -n "$url" ] || { echo "::error::no workers.dev URL: set WORKERS_DEV_SUBDOMAIN or check wrangler's output"; exit 1; }
-          echo "url=$url" >> "$GITHUB_OUTPUT"
-
       - name: Smoke-test what was uploaded
-        if: steps.preview.outputs.url || steps.deploy.outputs.url
+        if: steps.preview.outputs.url
         env:
-          URL: ${{ steps.preview.outputs.url || steps.deploy.outputs.url }}
-        run: |
-          # Only a version carrying this build has /_site/<id>/; until it is live the path is a 404.
-          id=$(node -p "require('./shell/generated/build.json').id")
-          for _ in 1 2 3 4 5 6; do
-            if headers=$(curl -fsSI "$URL/_site/$id/site.js"); then
-              printf '%s\n' "$headers" | grep -qi 'cache-control: public, max-age=31536000, immutable' \
-                || { echo "::error::$URL/_site/$id/site.js is not served immutable"; exit 1; }
-              echo "$URL serves build $id"
-              miss=$(curl -sSI "$URL/_site/000000000000/site.js") || { echo "::error::could not fetch a missing /_site/ file from $URL"; exit 1; }
-              printf '%s\n' "$miss" | head -1 | grep -q ' 404' \
-                || { echo "::error::$URL/_site/000000000000/site.js is not a 404"; exit 1; }
-              printf '%s\n' "$miss" | grep -qi 'cache-control: no-store' \
-                || { echo "::error::$URL answers a missing /_site/ file without cache-control: no-store"; exit 1; }
-              echo "$URL answers a missing /_site/ file 404 no-store"
-              exit 0
-            fi
-            sleep 10
-          done
-          echo "::error::$URL does not serve /_site/$id/site.js"
-          exit 1
+          URL: ${{ steps.preview.outputs.url }}
+        run: scripts/smoke.sh "$URL"
 
-      - name: Check the routes are attached (main)
-        # Through the Cloudflare API, not the public site: the zone's bot
-        # protection answers GitHub's runners with 403. Asserts that site-shell
-        # owns exactly the routes shell/wrangler.jsonc lists (the exact / and
-        # /_site/*) and nothing else. The token is sent only as a header.
-        # Whether / is composed by this build (x-site-shell: <id>; app=home)
-        # can only be seen from outside the bot protection, so CI does not
-        # check it: the owner's live check after each phase does. The homepage
-        # fails open, so a broken compose still serves Pages unchanged.
-        if: steps.deploy.outputs.url
-        run: node build/scripts/check-routes.js shell/wrangler.jsonc
-
-      - name: Comment the preview URL (PR)
+      - name: Comment the preview URL
         if: steps.preview.outputs.url
         env:
           GH_TOKEN: ${{ github.token }}
@@ -197,3 +136,15 @@ jobs:
         run: |
           gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --edit-last --create-if-none \
             --body "site-shell preview version: $URL (uploaded, not deployed; apps keep calling the deployed version)"
+
+  preprod:
+    # A merge deploys to pre-prod only.
+    if: github.event_name == 'push'
+    permissions:
+      contents: read
+      deployments: read
+    uses: ./.github/workflows/deploy.yml
+    with:
+      environment: preprod
+      sha: ${{ github.sha }}
+    secrets: inherit

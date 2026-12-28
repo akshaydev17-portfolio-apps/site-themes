@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { HOME_REQUEST_HEADERS, RIBBON } from '../../build/shell/preprod.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = join(here, '../..');
@@ -392,3 +393,76 @@ test('home: on any host but HOME_ORIGIN\'s (workers.dev, a preview URL), / is a 
   assert.equal((await fetch(`${s.base}/_site/${build().id}/site.js`)).status, 200, 'the shared files are still served');
 });
 
+// The pre-prod copy: the deployed config resolved with `--env preprod`, which is
+// the Worker site-shell-preprod on the pre-prod hostname (its Custom Domain).
+const PREPROD = ['--env', 'preprod'];
+const PREPROD_HOST = 'preprod.akshayprabhakant.com';
+/** The head block the pre-prod copy inserts: the live one with the ribbon after the inline part. */
+const preprodMarkup = (base) => `${build().inline}${RIBBON}<script defer src="${base}${build().id}/site.js"></script>`;
+
+test('pre-prod: / on the pre-prod host is the live homepage plus the head block and the ribbon; nothing else is served', async (t) => {
+  const pages = await fakePages(t);
+  const s = await session(t, [SHELL], { HOME_ORIGIN: pages.origin }, PREPROD);
+  // What a signed-in visitor (or a machine with the service token) sends to the pre-prod host.
+  const gate = { cookie: 'CF_Authorization=gate-secret', 'cf-access-jwt-assertion': 'gate-secret', 'cf-access-authenticated-user-email': 'gate-secret',
+    'cf-access-client-id': 'gate-secret', 'cf-access-client-secret': 'gate-secret', authorization: 'Bearer gate-secret', 'x-anything-else': 'gate-secret' };
+  const res = await fetch(`${s.base}/`, { headers: { ...gate, 'accept-language': 'en-GB', 'user-agent': 'harness' } });
+  const body = await res.text();
+  const meta = '<meta charset="utf-8">';
+  assert.equal(res.status, 200);
+  assert.equal(body, pages.page.replace(meta, meta + preprodMarkup('/_site/')), 'Pages\' bytes plus one insertion, which ends with the ribbon');
+  assert.equal(body.split(RIBBON).length, 2, 'one ribbon');
+  assert.ok(body.indexOf(meta) < 1024, '<meta charset> stays inside the first 1024 bytes');
+  assert.equal(res.headers.get('x-site-shell'), `${build().id}; app=home`);
+
+  // The request for the live homepage leaves the pre-prod host: only the listed headers go with it.
+  const sent = pages.seen.at(-1);
+  assert.equal(sent.url, '/');
+  assert.equal(new URL(`http://${sent.headers.host}`).host, pages.host, 'asked of HOME_ORIGIN, not of the pre-prod host');
+  for (const name of Object.keys(gate)) assert.equal(sent.headers[name], undefined, `${name} is not passed on`);
+  assert.ok(!JSON.stringify(sent.headers).includes('gate-secret'), 'nothing that passes the sign-in gate reaches the homepage\'s origin');
+  assert.equal(sent.headers['accept-language'], 'en-GB');
+  assert.equal(sent.headers['user-agent'], 'harness');
+  assert.deepEqual(HOME_REQUEST_HEADERS, ['accept', 'accept-language', 'user-agent']);
+
+  // HEAD passes through as Pages answers it, with the same short header list.
+  const head = await fetch(`${s.base}/`, { method: 'HEAD', headers: gate });
+  assert.equal(head.status, 200);
+  assert.equal(pages.seen.at(-1).method, 'HEAD');
+  assert.ok(!JSON.stringify(pages.seen.at(-1).headers).includes('gate-secret'));
+
+  // Every other path is a 404 that is never cached: the homepage's other files have no pre-prod copy.
+  for (const path of ['/about', '/index.html', '/assets/site-themes/v0.2.0/themes.css', '/quiz', '/_site/', '/_site/000000000000/site.js']) {
+    const miss = await fetch(`${s.base}${path}`);
+    assert.equal(miss.status, 404, path);
+    assert.equal(miss.headers.get('cache-control'), 'no-store', path);
+  }
+  const js = await fetch(`${s.base}/_site/${build().id}/site.js`);
+  assert.equal(js.status, 200);
+  assert.equal(js.headers.get('cache-control'), 'public, max-age=31536000, immutable');
+  assert.equal((await fetch(`${s.base}/_site/apps.json`)).status, 200);
+});
+
+test('pre-prod: on any host but its own, the live one included, / is a 404 and the homepage is never asked for', async (t) => {
+  const pages = await fakePages(t);
+  // Addressed as HOME_ORIGIN's host, the one host the live Worker serves the homepage on.
+  const s = await session(t, [SHELL], { HOME_ORIGIN: pages.origin }, [...PREPROD, '--local-upstream', pages.host]);
+  for (const method of ['GET', 'HEAD']) {
+    const res = await fetch(`${s.base}/`, { method });
+    assert.equal(res.status, 404, method);
+    assert.equal(res.headers.get('cache-control'), 'no-store', method);
+  }
+  assert.equal(pages.seen.length, 0);
+  assert.notEqual(pages.host, PREPROD_HOST);
+});
+
+test('pre-prod: an app\'s pre-prod Worker, bound to site-shell-preprod, gets its page composed with the ribbon', async (t) => {
+  const s = await session(t, [app('chat'), SHELL], {}, PREPROD);
+  const res = await fetch(`${s.base}/chat-archives`);
+  const body = await res.text();
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get('x-site-shell'), `${build().id}; app=chat`);
+  const page = asBuilt('chat/out/chat-archives.html');
+  assert.equal(body, page.replace(META, META + preprodMarkup('/_site/')), 'the page as built plus one insertion, which ends with the ribbon');
+  assert.ok(!page.includes(RIBBON), 'the page as built has no ribbon');
+});
