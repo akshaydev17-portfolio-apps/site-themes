@@ -1,0 +1,206 @@
+# Deploys the site-shell Worker (shell/) to one environment. The steps and their
+# order are the same for both; only what they point at differs.
+#
+# - preprod: the Worker site-shell-preprod (shell/wrangler.jsonc, env.preprod),
+#   which holds the whole of preprod.akshayprabhakant.com as a Custom Domain,
+#   behind one Cloudflare Access app. Called by site-shell.yml for every merge to
+#   main that touches the shell, and by a manual run of this workflow on main
+#   (Actions → deploy → Run workflow), which deploys main's head again.
+# - production: the live Worker site-shell, on its two routes and for every app
+#   that binds SHELL. Called only by release.yml. A merge never deploys it.
+#
+# Steps, in this order:
+# 1. Guard: main only; the commit is a full sha; both deploy secrets are set.
+#    Pre-prod takes only the commit the run was started on, so it always equals
+#    one commit of main and no branch reaches it.
+# 2. production only, the release gate: the commit is on main, GitHub's newest
+#    preprod deployment of it succeeded, and Cloudflare says site-shell-preprod
+#    is running it now. It runs here, in the job that deploys, so nothing that
+#    calls this workflow can reach the live Worker around it.
+# 3. Build, test, and refuse a stale committed build.
+# 4. check-env: refuses a config whose pre-prod environment could touch a live
+#    resource (wrangler copies the live routes into an environment that does not
+#    state its own).
+# 5. preprod only, check-access: refuses to deploy unless one Access app guards
+#    the whole pre-prod hostname with the sign-in policy, has no Bypass policy,
+#    and no other app holds a path there. It asks the Cloudflare API, not the
+#    site: the hostname does not exist before the first deploy, and Cloudflare
+#    has answered GitHub's runners with a bare 403 on gated paths.
+#    The live Worker's two routes are public and have no sign-in layout to check.
+# 6. wrangler deploy, with the commit as the version's tag and message.
+# 7. verify-deploy: Cloudflare must say the Worker is running this commit.
+# 8. production: the smoke check on the live Worker's workers.dev address, and
+#    the live routes through the Cloudflare API, as before.
+#    preprod: the live routes again, which must still be site-shell's own two,
+#    untouched. Pages on the pre-prod host are NOT checked from here: a runner
+#    has no way through the sign-in gate (docs/adr/0001).
+#
+# Steps 2, 4, 5 and 7 are the portfolio-app tool's actions
+# (akshaydev17-portfolio-apps/my-skills-package), the same for every app.
+#
+# GitHub environments `preprod` and `production`, each with the secrets
+# CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID (the same narrow deploy token);
+# the repository variable WORKERS_DEV_SUBDOMAIN. No job outside this workflow
+# may declare `environment: preprod`: the release gate reads GitHub's newest
+# preprod deployment record for a commit, and any job with that environment
+# makes one.
+name: deploy
+
+on:
+  workflow_call:
+    inputs:
+      environment:
+        description: preprod or production
+        required: true
+        type: string
+      sha:
+        description: The full commit sha to deploy
+        required: true
+        type: string
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment || 'preprod' }}
+    # One deploy per environment at a time; a running deploy is never cancelled.
+    concurrency:
+      group: deploy-${{ inputs.environment || 'preprod' }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      deployments: read # the release gate reads the preprod deployment records
+    env:
+      ENVIRONMENT: ${{ inputs.environment || 'preprod' }}
+      SHA: ${{ inputs.sha || github.sha }}
+      DOMAIN: akshayprabhakant.com
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      WORKERS_DEV_SUBDOMAIN: ${{ vars.WORKERS_DEV_SUBDOMAIN }}
+      WRANGLER_SEND_METRICS: 'false'
+    steps:
+      - name: Guard
+        run: |
+          case "$ENVIRONMENT" in
+            preprod | production) ;;
+            *) echo "::error title=site-shell not deployed::environment must be preprod or production, not '$ENVIRONMENT'."; exit 1 ;;
+          esac
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error title=site-shell not deployed::Deploys run from main only; this run is on $GITHUB_REF."
+            exit 1
+          fi
+          if ! printf '%s' "$SHA" | grep -Eq '^[0-9a-f]{40}$'; then
+            echo "::error title=site-shell not deployed::'$SHA' is not a full 40-character commit sha."
+            exit 1
+          fi
+          if [ "$ENVIRONMENT" = "preprod" ] && [ "$SHA" != "$GITHUB_SHA" ]; then
+            echo "::error title=site-shell not deployed::Pre-prod takes only the commit this run was started on ($GITHUB_SHA), not $SHA."
+            exit 1
+          fi
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::error title=site-shell not deployed::CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID must both be set in the $ENVIRONMENT environment. For preprod, 'portfolio-app bootstrap --env preprod --repo $GITHUB_REPOSITORY --wrangler shell/wrangler.jsonc --apply' creates the environment and sets both."
+            exit 1
+          fi
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SHA }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Release gate (production)
+        if: env.ENVIRONMENT == 'production'
+        uses: akshaydev17-portfolio-apps/my-skills-package/actions/release-gate@v1
+        with:
+          sha: ${{ env.SHA }}
+          wrangler: shell/wrangler.jsonc
+          cloudflare-api-token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          cloudflare-account-id: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+      - run: npm ci
+      - name: Build, test, and refuse a stale committed build
+        run: |
+          npm test
+          if [ -n "$(git status --porcelain -- dist shell/generated shell/public)" ]; then
+            echo "::error::The committed build is stale. Run 'npm run build' and commit dist/, shell/generated/ and shell/public/."
+            exit 1
+          fi
+
+      # The harness under shell/test-harness/ holds other wrangler.jsonc files
+      # that are never deployed, so the one Worker config is named.
+      - name: Refuse a config whose pre-prod environment could touch a live resource
+        uses: akshaydev17-portfolio-apps/my-skills-package/actions/check-env@v1
+        with:
+          domain: ${{ env.DOMAIN }}
+          wrangler: shell/wrangler.jsonc
+
+      - name: Refuse to deploy unless the pre-prod hostname is behind its sign-in app (preprod)
+        if: env.ENVIRONMENT == 'preprod'
+        uses: akshaydev17-portfolio-apps/my-skills-package/actions/check-access@v1
+        with:
+          env: preprod
+          domain: ${{ env.DOMAIN }}
+          cloudflare-api-token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          cloudflare-account-id: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+      - name: Deploy
+        id: deploy
+        run: |
+          if [ "$ENVIRONMENT" = "preprod" ]; then
+            npx wrangler deploy -c shell/wrangler.jsonc --env preprod --tag "$SHA" --message "$SHA"
+            exit 0
+          fi
+          out=$(npx wrangler deploy -c shell/wrangler.jsonc --tag "$SHA" --message "$SHA" 2>&1) || { echo "$out"; exit 1; }
+          echo "$out"
+          if [ -n "$WORKERS_DEV_SUBDOMAIN" ]; then
+            url="https://site-shell.$WORKERS_DEV_SUBDOMAIN.workers.dev"
+          else
+            url=$(printf '%s\n' "$out" | grep -oE 'https://site-shell\.[a-z0-9-]+\.workers\.dev' | head -1)
+          fi
+          [ -n "$url" ] || { echo "::error::no workers.dev URL: set WORKERS_DEV_SUBDOMAIN or check wrangler's output"; exit 1; }
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+
+      - name: Cloudflare must say the Worker is running this commit
+        uses: akshaydev17-portfolio-apps/my-skills-package/actions/verify-deploy@v1
+        with:
+          env: ${{ env.ENVIRONMENT }}
+          sha: ${{ env.SHA }}
+          wrangler: shell/wrangler.jsonc
+          cloudflare-api-token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          cloudflare-account-id: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+      - name: Smoke-test the live Worker (production)
+        if: env.ENVIRONMENT == 'production'
+        env:
+          URL: ${{ steps.deploy.outputs.url }}
+        run: scripts/smoke.sh "$URL"
+
+      - name: Check the live routes
+        # Through the Cloudflare API, not the public site: the zone's bot
+        # protection answers GitHub's runners with 403. Asserts that the live
+        # Worker site-shell owns exactly the routes the top level of
+        # shell/wrangler.jsonc lists (the exact / and /_site/*) and nothing
+        # else. After a production deploy that is "the routes are attached";
+        # after a pre-prod deploy it is "the live routes were not touched".
+        # The token is sent only as a header.
+        # Whether / is composed by this build (x-site-shell: <id>; app=home)
+        # can only be seen from outside the bot protection, so CI does not
+        # check it: the owner's live check after each release does. The
+        # homepage fails open, so a broken compose still serves Pages unchanged.
+        run: node build/scripts/check-routes.js shell/wrangler.jsonc
+
+      - name: Say what this run did not check (preprod)
+        if: env.ENVIRONMENT == 'preprod'
+        run: |
+          {
+            echo "site-shell-preprod is running \`$SHA\` (read back from Cloudflare)."
+            echo
+            echo "Not checked by this run: any page on https://preprod.$DOMAIN. A runner has no way through the sign-in gate."
+            echo "- Signed out, from a machine that has the tool: \`portfolio-app verify --env preprod\` (every probe must redirect to the Access login)."
+            echo "- Signed in, in a browser: \`/\` is the homepage with the PRE-PROD ribbon; any other path that no app claims is a 404."
+          } >> "$GITHUB_STEP_SUMMARY"

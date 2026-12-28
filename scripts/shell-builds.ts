@@ -1,9 +1,10 @@
 // Which site-shell builds stay in shell/public/_site/.
 //
-// Only main deploys, so the release history is shell/generated/builds.txt as
-// main has it (newest last). A build appends its own id to that list, so builds
-// made on a branch, committed or not, only replace each other and never take a
-// slot from, or push out, a deployed build.
+// Only commits of main are deployed, so the history is shell/generated/builds.txt
+// as main has it (newest last). "Released" here means merged to main, which
+// deploys to pre-prod, not promoted to the live Worker by release.yml. A build
+// appends its own id to that list, so builds made on a branch, committed or not,
+// only replace each other and never take a slot from, or push out, a merged build.
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
