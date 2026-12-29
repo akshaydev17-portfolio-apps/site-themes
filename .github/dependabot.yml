@@ -1,4 +1,4 @@
-# Upgrades of the GitHub actions the workflows use (docs/adr/0004, 0005).
+# Upgrades of the GitHub actions the workflows use (docs/adr/0004, 0005, 0006).
 #
 # One github-actions entry: GitHub allows one per directory and branch, and a
 # group cannot have a schedule of its own, so everything here is checked daily.
@@ -8,11 +8,14 @@
 #   - The tool's actions (akshaydev17-portfolio-apps/my-skills-package) are
 #     excluded from the group, so a new tool version is its own pull request.
 #
-# Cooldown: Dependabot holds a new version back until it is 3 days old, also
-# when this file says nothing about it.
+# Cooldown: Dependabot holds a new version back until it is 3 days old when
+# this file has no cooldown block at all.
 #   - The tool is excluded from that wait, so a new tool version is proposed by
 #     the next daily check after it is cut.
-#   - Every other action keeps the 3-day wait (no default-days is set here).
+#   - default-days: 3 is written out for every other action. It must be: a
+#     cooldown block without default-days was seen to give the job
+#     "default-days":0, which removes the wait for every action (run
+#     52488442383, docs/adr/0006).
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -20,6 +23,7 @@ updates:
     schedule:
       interval: daily
     cooldown:
+      default-days: 3
       exclude:
         - "akshaydev17-portfolio-apps/my-skills-package"
     groups:

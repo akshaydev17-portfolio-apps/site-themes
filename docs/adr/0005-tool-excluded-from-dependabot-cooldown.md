@@ -3,7 +3,8 @@
 Status: Accepted
 Date: 2026-12-29
 
-Amends decision 2 of ADR 0002 and the first consequence about the tool in ADR 0004.
+Amends decision 2 of ADR 0002 and the first consequence about the tool in ADR 0004. Amended by
+ADR 0006: decision 2 below did not hold, and `default-days: 3` is now written in the file.
 
 ## Context
 
@@ -59,6 +60,9 @@ and the owner's release word. Every other action keeps the wait.
    daily check after it is cut.
 2. **No `default-days` is set**, so every other action keeps Dependabot's default wait of
    3 days.
+   *Amended by ADR 0006 on 2026-12-29: wrong as merged. The first run with this file gave the
+   job `"default-days":0` and logged "cooldown days 0" for the other actions. The file now
+   sets `default-days: 3`.*
 3. **The name is `owner/repo`, with no path and no wildcard.** It is the name Dependabot's logs
    print for the tool's four actions and the name the dry-run excluded.
 4. **The schedule and the group of ADR 0004 are unchanged.**
@@ -73,6 +77,7 @@ and the owner's release word. Every other action keeps the wait.
   review of the pull request, pre-prod and the release word, not by a wait.
 - A new version of `actions/checkout`, `actions/setup-node` or any action added later joins
   the grouped pull request no sooner than 3 days after its release.
+  *Not true of the file as merged here; see ADR 0006.*
 - Without this change `v2.0.0` would be proposed by the first daily run after
   2027-01-01 08:30:42 UTC, when its tag is 3 days old.
 
@@ -81,6 +86,7 @@ and the owner's release word. Every other action keeps the wait.
 - Any Dependabot run on GitHub with this file. Dependabot reads the file on `main`, so nothing
   can be observed before the merge. The run after the merge is the proof: it should open a pull
   request that moves all five `uses:` lines from `@v1.0.0` to `@v2.0.0`.
+  *Since then (ADR 0006): run 52488442383 opened that pull request.*
 - That GitHub turns `cooldown.exclude` in this file into the job setting the dry-run used. The
   dry-run put the setting straight into the updater's job; the reference describes the option
   but was not seen at work on GitHub.
@@ -88,6 +94,7 @@ and the owner's release word. Every other action keeps the wait.
   Actions and shows no `cooldown` example. `owner/repo` comes from the logs and the dry-run.
 - That `cooldown` with `exclude` alone is accepted. The reference marks `default-days` optional
   and does not speak of this case; the file passes the SchemaStore schema for `dependabot.yml`.
+  *Answered in ADR 0006: it is accepted, and it sets the wait to 0 days for every action.*
 
 ## Alternatives considered
 
