@@ -65,6 +65,7 @@ deployed.
    repo. `check-env` also runs in `ci.yml` on every pull request.
 10. **The pull-request preview version stays**, as a quick look at the shared files outside
     pre-prod. It is a version of the live Worker that is uploaded and not deployed.
+    *Superseded by ADR 0003 on 2026-12-29: no version is uploaded for a pull request.*
 
 ## Consequences
 

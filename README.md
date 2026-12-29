@@ -305,7 +305,7 @@ The whole site has a private copy at `https://preprod.akshayprabhakant.com`, wit
 
 ### Releases
 
-A change to `src/` or `shell/` is one PR. CI builds and tests it, and the `site-shell` workflow uploads a preview version for the PR.
+A change to `src/` or `shell/` is one PR. CI builds, tests and bundles it with no Cloudflare account. Nothing is uploaded for a PR; how the change looks is checked on pre-prod after the merge.
 
 1. **Merging deploys it to pre-prod only.** site-shell-preprod serves it on the pre-prod host, to the homepage there and to every app's pre-prod Worker. The live site is unchanged.
 2. **A release promotes that commit to the live Worker:** `gh workflow run release.yml --ref main -f sha=<the commit pre-prod is running>`. The homepage and every app that binds `SHELL` then serve it at their next page view. The release is refused unless the commit is on `main`, GitHub's newest `preprod` deployment of it succeeded, and Cloudflare says site-shell-preprod is running it now.
@@ -318,7 +318,7 @@ Roll back the live Worker with `portfolio-app rollback --env production --to <co
 
 Three workflows:
 
-- **`site-shell.yml`, on a PR from this repository:** uploads a preview version (`wrangler versions upload --preview-alias pr-<n>`), which is not deployed. It answers at `https://pr-<n>-site-shell.<subdomain>.workers.dev`, where `/` is a `404` (the homepage is served only on `HOME_ORIGIN`'s host), so homepage composition and fail open are checked in the local harness. It is a version of the live Worker and sits outside pre-prod.
+- **On a PR:** `site-shell.yml` does not run and no version is uploaded. `ci.yml` builds, tests and bundles the Worker, and homepage composition and fail open are checked in the local harness. The look of a change is checked on pre-prod after the merge ([ADR 0003](docs/adr/0003-no-per-pull-request-preview-version.md)).
 - **`site-shell.yml`, on a push to `main`:** calls `deploy.yml` with `preprod`.
 - **`deploy.yml`:** one job, the same steps in the same order for both environments.
   1. Guard: `main` only, a full commit sha, both deploy secrets set. Pre-prod takes only the commit the run was started on, so no branch and no older commit reaches it.
