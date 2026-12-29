@@ -30,6 +30,7 @@ and the Dependabot file each app carries. `v1.0.0` names commit `39c475e`, the c
    tool's `RELEASING.md` gives it.
    *Amended by ADR 0004 on 2026-12-29: still daily, and every action but the tool's is grouped
    into one pull request.*
+   *Amended by ADR 0005 on 2026-12-29: the tool is excluded from Dependabot's 3-day cooldown.*
 3. **This repo does not move to `v2.0.0` in this change.** That arrives as a Dependabot pull
    request, and what an app needs before it is in the tool's README, "Moving an app from
    version 1 to version 2".
@@ -55,6 +56,8 @@ and the Dependabot file each app carries. `v1.0.0` names commit `39c475e`, the c
 
 - That Dependabot, once it reads this file, opens the pull request for `v2.0.0` and rewrites
   all five lines together. No Dependabot run has happened here.
+  *Since then (ADR 0005): the first runs found `v2.0.0` and held it back for the 3-day
+  cooldown.*
 - `deploy.yml` at `@v1.0.0`: it runs on a merge that touches the shell or on a release, not in a
   pull request. `ci.yml`'s `check-env@v1.0.0` is run by this change's own CI.
 
