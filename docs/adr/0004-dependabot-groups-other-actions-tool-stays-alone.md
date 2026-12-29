@@ -3,7 +3,8 @@
 Status: Accepted
 Date: 2026-12-29
 
-Amends decision 2 of ADR 0002.
+Amends decision 2 of ADR 0002. Amended by ADR 0005: "within a day of its release" below holds
+only because ADR 0005 excludes the tool from Dependabot's 3-day cooldown.
 
 ## Context
 
@@ -71,7 +72,8 @@ So one of the two schedules has to give way.
   a second one. This is how grouped updates are described to behave; it is not quoted from the
   reference.
 - Why Dependabot reports the tool's latest version as `1.0.0` although `v2.0.0` exists. That is
-  looked into separately and this change does not touch it.
+  looked into separately and this change does not touch it. *Answered in ADR 0005: the
+  cooldown.*
 
 ## Alternatives considered
 
