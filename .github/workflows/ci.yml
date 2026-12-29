@@ -29,7 +29,7 @@ jobs:
       # shell/test-harness/ holds other wrangler.jsonc files that are never
       # deployed, so the one Worker config is named.
       - name: The pre-prod environment shares nothing with the live Worker (portfolio-app check-env)
-        uses: akshaydev17-portfolio-apps/my-skills-package/actions/check-env@v2.0.0
+        uses: akshaydev17-portfolio-apps/my-skills-package/actions/check-env@v3.0.0
         with:
           domain: akshayprabhakant.com
           wrangler: shell/wrangler.jsonc
