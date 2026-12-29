@@ -28,6 +28,8 @@ and the Dependabot file each app carries. `v1.0.0` names commit `39c475e`, the c
    lines. It is the commit the moving tag named, so no behaviour changes.
 2. **`.github/dependabot.yml` turns on the `github-actions` updater**, daily, exactly as the
    tool's `RELEASING.md` gives it.
+   *Amended by ADR 0004 on 2026-12-29: still daily, and every action but the tool's is grouped
+   into one pull request.*
 3. **This repo does not move to `v2.0.0` in this change.** That arrives as a Dependabot pull
    request, and what an app needs before it is in the tool's README, "Moving an app from
    version 1 to version 2".
@@ -39,7 +41,8 @@ and the Dependabot file each app carries. `v1.0.0` names commit `39c475e`, the c
   deploys to pre-prod (when it touches the shell's paths) and a release to live waits for the
   owner's word, as for any other change.
 - The updater covers every action in `.github/workflows/`, not the tool's alone. Dependabot will
-  also propose newer versions of `actions/checkout` and `actions/setup-node`.
+  also propose newer versions of `actions/checkout` and `actions/setup-node`. Since ADR 0004
+  those come in one grouped pull request.
 - A pull request from Dependabot runs `ci.yml`, so `check-env` runs at the proposed version
   before the merge. The other three actions run only in a deploy, so a new version of them is
   first run by the pre-prod deploy after the merge.
