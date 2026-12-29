@@ -22,8 +22,9 @@
     { "pattern": "akshayprabhakant.com/_site/*", "zone_name": "akshayprabhakant.com" },
     { "pattern": "akshayprabhakant.com/", "zone_name": "akshayprabhakant.com" }
   ],
-  // workers.dev on, so a preview version's shared files answer at its own
-  // Version URL. Its / is a 404: the homepage is served on HOME_ORIGIN's host only.
+  // workers.dev on: a release smoke-checks the live Worker at its workers.dev
+  // address (deploy.yml). / there is a 404: the homepage is served on
+  // HOME_ORIGIN's host only. No workflow uploads a preview version (docs/adr/0003).
   "workers_dev": true,
   "preview_urls": true,
 

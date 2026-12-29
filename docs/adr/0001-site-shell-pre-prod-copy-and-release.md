@@ -17,7 +17,7 @@ them on 2026-12-28:
 
 The shared parts (the names, the config check, the access check, the release gate) live in the
 `portfolio-app` tool in `akshaydev17-portfolio-apps/my-skills-package` and reach a workflow as
-actions at `@v1`.
+actions at one exact version, `@v1.0.0` (ADR 0002).
 
 This repo's part comes first, because every app's Worker binds site-shell and a binding needs
 its target to exist: the pre-prod shell must be there before any app joins. It is also the
@@ -65,6 +65,7 @@ deployed.
    repo. `check-env` also runs in `ci.yml` on every pull request.
 10. **The pull-request preview version stays**, as a quick look at the shared files outside
     pre-prod. It is a version of the live Worker that is uploaded and not deployed.
+    *Superseded by ADR 0003 on 2026-12-29: no version is uploaded for a pull request.*
 
 ## Consequences
 

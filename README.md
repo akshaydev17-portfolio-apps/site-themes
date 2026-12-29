@@ -305,7 +305,7 @@ The whole site has a private copy at `https://preprod.akshayprabhakant.com`, wit
 
 ### Releases
 
-A change to `src/` or `shell/` is one PR. CI builds and tests it, and the `site-shell` workflow uploads a preview version for the PR.
+A change to `src/` or `shell/` is one PR. CI builds, tests and bundles it with no Cloudflare account. Nothing is uploaded for a PR; how the change looks is checked on pre-prod after the merge.
 
 1. **Merging deploys it to pre-prod only.** site-shell-preprod serves it on the pre-prod host, to the homepage there and to every app's pre-prod Worker. The live site is unchanged.
 2. **A release promotes that commit to the live Worker:** `gh workflow run release.yml --ref main -f sha=<the commit pre-prod is running>`. The homepage and every app that binds `SHELL` then serve it at their next page view. The release is refused unless the commit is on `main`, GitHub's newest `preprod` deployment of it succeeded, and Cloudflare says site-shell-preprod is running it now.
@@ -318,7 +318,7 @@ Roll back the live Worker with `portfolio-app rollback --env production --to <co
 
 Three workflows:
 
-- **`site-shell.yml`, on a PR from this repository:** uploads a preview version (`wrangler versions upload --preview-alias pr-<n>`), which is not deployed. It answers at `https://pr-<n>-site-shell.<subdomain>.workers.dev`, where `/` is a `404` (the homepage is served only on `HOME_ORIGIN`'s host), so homepage composition and fail open are checked in the local harness. It is a version of the live Worker and sits outside pre-prod.
+- **On a PR:** `site-shell.yml` does not run and no version is uploaded. `ci.yml` builds, tests and bundles the Worker, and homepage composition and fail open are checked in the local harness. The look of a change is checked on pre-prod after the merge ([ADR 0003](docs/adr/0003-no-per-pull-request-preview-version.md)).
 - **`site-shell.yml`, on a push to `main`:** calls `deploy.yml` with `preprod`.
 - **`deploy.yml`:** one job, the same steps in the same order for both environments.
   1. Guard: `main` only, a full commit sha, both deploy secrets set. Pre-prod takes only the commit the run was started on, so no branch and no older commit reaches it.
@@ -335,7 +335,7 @@ Three workflows:
 
 **What CI does not check.** No run fetches a page through the public site or the pre-prod host. The zone's bot protection answers GitHub's runners with 403, so CI does not check that the live `/` is composed by this build (`x-site-shell`); the owner's live check after each release does. A runner has no way through the pre-prod sign-in gate either, so after a pre-prod deploy the pages there are checked from a signed-in browser, and the gate itself with `portfolio-app verify --env preprod`.
 
-The shared steps (`release-gate`, `check-env`, `check-access`, `verify-deploy`) are the `portfolio-app` tool's actions, `akshaydev17-portfolio-apps/my-skills-package/actions/<name>@v1`, the same for every app. This repo holds other `wrangler.jsonc` files under `shell/test-harness/` that are never deployed, so every action is given `wrangler: shell/wrangler.jsonc`.
+The shared steps (`release-gate`, `check-env`, `check-access`, `verify-deploy`) are the `portfolio-app` tool's actions, `akshaydev17-portfolio-apps/my-skills-package/actions/<name>@v1.0.0`, the same for every app. Every line names the same exact version, never a moving tag; a newer version arrives as a Dependabot pull request (`.github/dependabot.yml`, [ADR 0002](docs/adr/0002-tool-actions-pinned-to-an-exact-version.md)). This repo holds other `wrangler.jsonc` files under `shell/test-harness/` that are never deployed, so every action is given `wrangler: shell/wrangler.jsonc`.
 
 The workflows read these, which the owner manages:
 
