@@ -17,7 +17,7 @@ them on 2026-12-28:
 
 The shared parts (the names, the config check, the access check, the release gate) live in the
 `portfolio-app` tool in `akshaydev17-portfolio-apps/my-skills-package` and reach a workflow as
-actions at `@v1`.
+actions at one exact version, `@v1.0.0` (ADR 0002).
 
 This repo's part comes first, because every app's Worker binds site-shell and a binding needs
 its target to exist: the pre-prod shell must be there before any app joins. It is also the
