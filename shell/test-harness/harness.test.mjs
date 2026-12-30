@@ -4,20 +4,16 @@
 //
 //   node shell/test-harness/make-fixtures.mjs && npm run test:shell
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
-import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { after, test } from 'node:test';
+import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { HOME_REQUEST_HEADERS, RIBBON } from '../../build/shell/preprod.js';
+import { session } from './session.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = join(here, '../..');
-const wrangler = join(repo, 'node_modules/.bin/wrangler');
-const scratch = mkdtempSync(join(tmpdir(), 'site-shell-harness-'));
-after(() => rmSync(scratch, { recursive: true, force: true }));
 
 const build = () => JSON.parse(readFileSync(join(repo, 'shell/generated/build.json'), 'utf8'));
 const app = (name) => `shell/test-harness/apps/${name}/wrangler.jsonc`;
@@ -27,34 +23,7 @@ const UNROUTED_SHELL = 'shell/test-harness/shell-unrouted.jsonc';
 const THROWING_SHELL = 'shell/test-harness/shell-throw.jsonc';
 const MIDSTREAM_SHELL = 'shell/test-harness/shell-midstream.jsonc';
 const BAD_ASSET_BASE_SHELL = 'shell/test-harness/shell-bad-asset-base.jsonc';
-let nextPort = 18801;
-
-/**
- * Starts one wrangler dev session and stops it when the test ends. The dev
- * registry is private to this run: a site-shell left running by any other
- * session would otherwise answer this session's SHELL binding.
- */
-async function session(t, configs, vars = {}, extra = []) {
-  const port = nextPort++;
-  const args = ['dev', ...configs.flatMap((c) => ['-c', c]), ...Object.entries(vars).flatMap(([k, v]) => ['--var', `${k}:${v}`]), ...extra,
-    '--ip', '127.0.0.1', '--port', String(port),
-    '--inspector-port', String(port + 1000), '--persist-to', join(scratch, 'state'), '--log-level', 'info'];
-  const env = { ...process.env, WRANGLER_SEND_METRICS: 'false', WRANGLER_REGISTRY_PATH: join(scratch, 'registry') };
-  const child = spawn(wrangler, args, { cwd: repo, env, stdio: ['ignore', 'pipe', 'pipe'] });
-  let log = '';
-  child.stdout.on('data', (d) => (log += d));
-  child.stderr.on('data', (d) => (log += d));
-  const exited = new Promise((r) => child.on('exit', r));
-  const s = { base: `http://127.0.0.1:${port}`, log: () => log };
-  t.after(() => {
-    child.kill('SIGTERM');
-    return exited;
-  });
-  for (let i = 0; i < 120 && !/Ready on/.test(log); i++) await new Promise((r) => setTimeout(r, 500));
-  if (!/Ready on/.test(log)) throw new Error(`wrangler dev did not start:\n${log}`);
-  return s;
-}
-
+const OLDER_SHELL = 'shell/test-harness/shell-no-release-notes.jsonc';
 /** Worker console output reaches wrangler's stdout a moment after the response. */
 async function logMatching(s, re) {
   for (let i = 0; i < 40 && !re.test(s.log()); i++) await new Promise((r) => setTimeout(r, 100));
@@ -466,3 +435,61 @@ test('pre-prod: an app\'s pre-prod Worker, bound to site-shell-preprod, gets its
   assert.equal(body, page.replace(META, META + preprodMarkup('/_site/')), 'the page as built plus one insertion, which ends with the ribbon');
   assert.ok(!page.includes(RIBBON), 'the page as built has no ribbon');
 });
+
+const NOTES = '/chat-archives/release-notes';
+
+test('release notes: the RPC answers the whole page, composed, with the notes escaped; the fonts are served immutable', async (t) => {
+  const s = await session(t, [app('chat'), SHELL]);
+  const res = await fetch(`${s.base}${NOTES}?case=v1`);
+  const body = await res.text();
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get('content-type'), 'text/html; charset=utf-8');
+  assert.equal(res.headers.get('x-site-shell'), `${build().id}; app=chat`);
+  assert.ok(body.startsWith(`<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">${markup('/_site/')}`), 'the head block follows the charset');
+  assert.ok(!body.includes(RIBBON), 'no ribbon on the live copy');
+  assert.match(body, /<nav class="sp" aria-label="Site">/);
+  assert.match(body, /<nav class="sp-trail" aria-label="Breadcrumb"><ol><li><a href="\/chat-archives">AI Digest<\/a><\/li><li><span aria-current="page">Release notes<\/span>/);
+  assert.match(body, /<title>Release notes: AI Digest<\/title>/);
+  assert.match(body, /<main data-release-notes>/);
+  assert.ok(!body.includes('<span class="badge">'), 'no `live`, no mark');
+  const marked = await (await fetch(`${s.base}${NOTES}?case=v1&live=v1.0.0`)).text();
+  assert.match(marked, /<section class="release live">.*<h2>v1\.0\.0<\/h2>/);
+  assert.ok(body.includes('<li>A &quot;quoted&quot; &lt;b&gt;line&lt;/b&gt; &amp; one with + and -.</li>'));
+  assert.ok(body.includes('<time datetime="2026-12-30">30 December 2026</time>'));
+
+  for (const file of ['newsreader', 'big-shoulders-800', 'league-gothic', 'public-sans-400', 'public-sans-600']) {
+    const font = await fetch(`${s.base}/_site/${build().id}/${file}.woff2`);
+    assert.equal(font.status, 200, file);
+    assert.equal(font.headers.get('content-type'), 'font/woff2');
+    assert.equal(font.headers.get('cache-control'), 'public, max-age=31536000, immutable');
+    assert.ok((await font.arrayBuffer()).byteLength > 5_000, file);
+  }
+
+  const none = await (await fetch(`${s.base}${NOTES}`)).text();
+  assert.match(none, /<p class="none" data-release-notes>No release notes yet\.<\/p>/);
+});
+
+test('release notes on pre-prod: the same page with the ribbon, and nothing marked "Live"', async (t) => {
+  const s = await session(t, [app('chat'), SHELL], {}, PREPROD);
+  const body = await (await fetch(`${s.base}${NOTES}?case=v1&live=v1.0.0`)).text();
+  assert.ok(body.includes(preprodMarkup('/_site/')));
+  assert.match(body, /<h2>v1\.0\.0<\/h2>/);
+  assert.ok(!body.includes('<span class="badge">'));
+});
+
+for (const [why, configs, path] of [
+  ['malformed data', [app('chat'), SHELL], `${NOTES}?case=bad`],
+  ['site-shell not running', [app('chat-shell-down')], `${NOTES}?case=v1`],
+  ['site-shell without the method, as before this release', [app('chat-shell-down'), OLDER_SHELL], `${NOTES}?case=v1`],
+]) {
+  test(`release notes, ${why}: the call rejects and the app answers its bare list`, async (t) => {
+    const s = await session(t, configs);
+    const res = await fetch(`${s.base}${path}`);
+    const body = await res.text();
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get('x-site-shell'), null);
+    assert.match(body, /data-release-notes/);
+    assert.ok(!body.includes('<style'), 'no look of its own');
+    assert.match(await logMatching(s, /release notes failed/), /release notes failed/);
+  });
+}

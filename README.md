@@ -214,9 +214,57 @@ It also fills two elements an app may place in its body, from the [app list](#th
 - Each slot name is filled once per page. An unknown slot name, an app id missing from the list, or a malformed `data-tail` leaves the slot as the app wrote it (the last one logs `site-shell: handler skipped`).
 - In a React app, hydration must not replace the slot's content. Render the slot with `dangerouslySetInnerHTML` (the fallback) and `suppressHydrationWarning`, then check the page after hydration.
 
+### Release notes
+
+**An app's release-notes page is only ever drawn by `env.SHELL.releaseNotes()`** ([ADR 0007](docs/adr/0007-one-release-notes-page-drawn-by-site-shell.md)). This holds for every app, from its first versioned release. site-shell owns the whole page (`shell/releaseNotes.ts`): the head, the site row and trail, the theme picker, the title, the line "What has changed in …, newest first.", the blocks, "Last updated", "No release notes yet.", the footer, the CSS and the font. The look is its own: a blue title band, one row for each version with its lines beside it (below it at 760px and narrower), and a yellow footer with the app's name. It takes the page and text colours from the theme, and has a light and a dark form.
+
+```ts
+releaseNotes(
+  data: { blocks: { heading: string; notes: string[] }[]; updated: string | null } | null,
+  opts: { app: string; path: string; icon?: string; live?: string | null },
+): Promise<Response>
+```
+
+An app supplies:
+
+- `app`: its id in [the app list](#the-app-list), whose entry gives the page its name and its link back;
+- `path`: the page's own path on the site (`/quiz/release-notes`), for the canonical link;
+- `icon`, optional: its favicon, a `data:image/` URL or a path on this site;
+- `live`, optional: the version production is running, `"v1.1.0"` ([below](#the-live-mark)). Left out or `null`, nothing is marked;
+- `data`: what the portfolio-app tool's `releaseNoteBlocks()` makes of the app's store, and the notes' `updated` time; `null` when there is nothing to read.
+
+The answer is a `200` HTML page composed like any other of the app's pages (the ribbon included on pre-prod), with `cache-control: public, max-age=0, must-revalidate` and no validator; the app adds any headers of its own. Headings are printed as they come, in the order given (one like `v1.1.0 · 30 December 2026` is set as the version with its day under it), and every value is escaped. The notes are in `<main data-release-notes>`, or `<p class="none" data-release-notes>` when there are none.
+
+The call **throws** on an app that is not in the list, on a `path`, `icon` or `live` of another shape, and on `data` of another shape. It also throws when site-shell is not reachable or is older than the method. The app then answers a bare list, with no CSS, so that the fallback has no look to keep in step (and if `SHELL` is unbound, the same). `shell/test-harness/apps/chat/worker.js` has one:
+
+```js
+try {
+  return await env.SHELL.releaseNotes(data, { app: 'quiz', path: '/quiz/release-notes' });
+} catch (err) {
+  console.error('site-shell: release notes failed, serving the bare list:', String(err));
+  return bareNotes(data); // headings and lines, escaped, with the data-release-notes marker
+}
+```
+
+#### The "Live" mark
+
+One version can carry a green box with a pulsing "Live" label (still under reduced motion). It says what production runs, so it is drawn only from `live`:
+
+- **The page cannot know it.** It gets the notes and the app's name, and it runs in site-shell, not in the app.
+- **Neither can the notes.** A plain `portfolio-app rollback` moves the Workers and writes nothing to the store, so the newest note may not be live. `live` has to come from the commit the app is running.
+- **The app passes the newest numbered version at or below what it runs.** A running release with no version of its own leaves the mark on the version below it. The page marks the newest listed version that is not newer than `live`.
+- **Pre-prod marks nothing**, whatever an app passes.
+
+No app passes `live` yet, so no page shows the mark. Working out `live` needs the tool's reader and each app, in their own repositories.
+
+- **Deploy order:** release site-shell before an app's release that calls the method, or live visitors get the bare list.
+- **An app's browser tests check content only** (headings and lines are there, no sideways scroll). Layout is tested here (`npm run test:notes`); an app that asserted it would turn red at a template change.
+- The method is a contract between repositories: change it only by adding.
+- The headings and the grouping are the tool's, in the provider file each app vendors, so a change to those still goes to every app.
+
 ### The app list
 
-`src/apps.ts` is the one place every app is listed: `id` (what the app's Worker passes as `compose({ app })`), `label`, `path`, a one-line `blurb`, `gated` and `listed`. The first entry is the homepage, `home`, labelled "Home". Order there is order everywhere. The owner controls it: a change is a PR to this repository, and once it is [released](#releases) it reaches every composed page of the live site at its next view. `npm run build` rejects a list with a duplicate or malformed id, an empty label, a path that does not start with a single `/`, or a first entry that is not a listed `home` at `/`.
+`src/apps.ts` is the one place every app is listed: `id` (what the app's Worker passes as `compose({ app })`), `label`, `sentenceName` (the name as it reads in a sentence, "the Election Atlas", for the [release-notes page](#release-notes)), `path`, a one-line `blurb`, `gated` and `listed`. The first entry is the homepage, `home`, labelled "Home". Order there is order everywhere. The owner controls it: a change is a PR to this repository, and once it is [released](#releases) it reaches every composed page of the live site at its next view. `npm run build` rejects a list with a duplicate or malformed id, an empty label, a path that does not start with a single `/`, or a first entry that is not a listed `home` at `/`.
 
 | `listed` | The row on other apps and the homepage list | The app's own pages |
 |---|---|---|
@@ -240,7 +288,7 @@ Nothing else in the page changes: outside the head block and the slots above, th
 
 ### Files at /_site/\<build\>/
 
-`npm run build` writes `shell/public/_site/<build>/site.js`, where `<build>` is a content hash of everything a composed page gets from that build. There is no stylesheet: the tokens are inline in the composed page, so its first paint needs no request. `shell/public/_headers` serves them with `Cache-Control: public, max-age=31536000, immutable`. The newest 3 merged builds are kept, so a page composed just before a deploy still finds its files. Merged means listed in `shell/generated/builds.txt` on `main` (at the branch's merge-base with `origin/main`), since only commits of `main` are deployed: a build appends its id to that list, so builds made on a branch, committed or not, never take a slot from a merged build or push it out. The count is of merges, not of releases to the live site, so release after each shell change: a release that skips three or more builds drops the live build's files, and a page composed just before it has no theme picker until it is reloaded. A missing build answers `404` with `no-store`, so it is never cached as missing.
+`npm run build` writes `shell/public/_site/<build>/site.js`, where `<build>` is a content hash of everything a composed page gets from that build. The same directory holds the [release-notes page](#release-notes)'s fonts (the `.woff2` files of `shell/fonts/`, each SIL OFL 1.1), which are part of the hash. There is no stylesheet: the tokens are inline in the composed page, so its first paint needs no request. `shell/public/_headers` serves them with `Cache-Control: public, max-age=31536000, immutable`. The newest 3 merged builds are kept, so a page composed just before a deploy still finds its files. Merged means listed in `shell/generated/builds.txt` on `main` (at the branch's merge-base with `origin/main`), since only commits of `main` are deployed: a build appends its id to that list, so builds made on a branch, committed or not, never take a slot from a merged build or push it out. The count is of merges, not of releases to the live site, so release after each shell change: a release that skips three or more builds drops the live build's files, and a page composed just before it has no theme picker until it is reloaded. A missing build answers `404` with `no-store`, so it is never cached as missing.
 
 `akshayprabhakant.com/_site/*` routes to site-shell, and its `ASSET_BASE` variable (`/_site/`) makes every composed page load these files from that one URL, whatever `assetBase` the app passes. Any other path under `/_site/`, except [`/_site/apps.json`](#the-app-list), answers `404` with `no-store`. An app may still forward `<its prefix>/_site/…` to `env.SHELL.fetch()` through its own route; that keeps working, and it is what pages use if `ASSET_BASE` is ever unset.
 
@@ -355,6 +403,7 @@ node shell/test-harness/make-fixtures.mjs       # harness apps' asset dirs from 
 npm run test:shell                              # wrangler dev sessions: each app's page composed byte for byte, fail-open cases
 npm run test:picker                             # the theme picker in headless Chrome, both themes (PICKER_SHOTS_DIR keeps the open-list PNGs)
 npm run test:ribbon                             # the pre-prod ribbon in headless Chrome, both themes (RIBBON_SHOTS=<dir> saves page captures)
+npm run test:notes                              # the release-notes page at 1440, 390 and 360 px, both themes (NOTES_SHOTS=<dir> saves page captures)
 npm run dev:shell                               # site-shell alone on localhost
 ```
 
@@ -362,7 +411,7 @@ The harness runs on local workerd with no Cloudflare account. Each scenario is o
 
 ## Changelog
 
-- **Unreleased**: site-shell has a pre-prod copy, site-shell-preprod, on `https://preprod.akshayprabhakant.com` (`env.preprod`; a Custom Domain behind one Cloudflare Access app), which marks every page it composes with a PRE-PROD ribbon. A merge to `main` now deploys to pre-prod only, and `release.yml` promotes the commit pre-prod is running to the live Worker ([Pre-prod](#pre-prod), [Releases](#releases)). Earlier: Time Track is the last app in the site row, `Home  AI Digest  Quiz Room  Graph Notes  Election Atlas  Time Track`, and on the homepage list: it links to `/time-track` ("Multi-timer day tracker") and is the current app on every `/time-track…` page its Worker composes (`app: 'time-track'`). Its pages are open to signed-out visitors, so it is not marked gated. Earlier: Graph Notes is no longer marked gated (signed-out visitors get its public gallery at `/graph/`), so screen readers no longer hear "(sign-in required)" after it and no app is gated now. Earlier: Quiz Room is no longer marked gated (signed-out visitors can browse and view its public quizzes), so screen readers no longer hear "(sign-in required)" after it. Earlier: the picker is a custom select-only combobox instead of a native `<select>`, so its open list matches the control in every theme and browser, and its chevron has proper inner padding. Earlier: the site path becomes the plain site row, `Home  AI Digest  Quiz Room  Graph Notes  Election Atlas` (the homepage is labelled "Home"), with no site name, no "/ Portfolio" crumb and no phone sheet: the page's trail is its own line under the row, the row scrolls sideways where it does not fit, and no lock is drawn (gated apps keep a hidden "(sign-in required)"). Election Atlas links to `/elections/` ("Election results by country") and is the current app on every `/elections/…` page. Earlier: `/_site/apps.json`, the listed apps as JSON for the bare GitHub Pages homepage (`/?…`, `/index.html`). Earlier: the app list (`src/apps.ts`), and compose() fills `<site-slot name="site-path">` with the site path switcher and `<site-slot name="site-apps">` with the homepage list; an unlisted app's pages are `noindex`. Pages without a slot are unchanged. Earlier: site-shell is routed at `akshayprabhakant.com/_site/*` (composed pages load `/_site/<build>/` through `ASSET_BASE`) and the exact `akshayprabhakant.com/`, where it composes the GitHub Pages homepage and fails open to Pages. Earlier: added site-shell (`shell/`, `scripts/build-shell.ts`), the theme-only composition Worker. The package's exports are unchanged (`dist/` gains `apps.js`, which is not exported), so no tag is needed.
+- **Unreleased**: site-shell draws every app's [release-notes page](#release-notes): the new `releaseNotes()` method, with its fonts under `/_site/<build>/`. No existing page changes. The app list gains `sentenceName`. Earlier: site-shell has a pre-prod copy, site-shell-preprod, on `https://preprod.akshayprabhakant.com` (`env.preprod`; a Custom Domain behind one Cloudflare Access app), which marks every page it composes with a PRE-PROD ribbon. A merge to `main` now deploys to pre-prod only, and `release.yml` promotes the commit pre-prod is running to the live Worker ([Pre-prod](#pre-prod), [Releases](#releases)). Earlier: Time Track is the last app in the site row, `Home  AI Digest  Quiz Room  Graph Notes  Election Atlas  Time Track`, and on the homepage list: it links to `/time-track` ("Multi-timer day tracker") and is the current app on every `/time-track…` page its Worker composes (`app: 'time-track'`). Its pages are open to signed-out visitors, so it is not marked gated. Earlier: Graph Notes is no longer marked gated (signed-out visitors get its public gallery at `/graph/`), so screen readers no longer hear "(sign-in required)" after it and no app is gated now. Earlier: Quiz Room is no longer marked gated (signed-out visitors can browse and view its public quizzes), so screen readers no longer hear "(sign-in required)" after it. Earlier: the picker is a custom select-only combobox instead of a native `<select>`, so its open list matches the control in every theme and browser, and its chevron has proper inner padding. Earlier: the site path becomes the plain site row, `Home  AI Digest  Quiz Room  Graph Notes  Election Atlas` (the homepage is labelled "Home"), with no site name, no "/ Portfolio" crumb and no phone sheet: the page's trail is its own line under the row, the row scrolls sideways where it does not fit, and no lock is drawn (gated apps keep a hidden "(sign-in required)"). Election Atlas links to `/elections/` ("Election results by country") and is the current app on every `/elections/…` page. Earlier: `/_site/apps.json`, the listed apps as JSON for the bare GitHub Pages homepage (`/?…`, `/index.html`). Earlier: the app list (`src/apps.ts`), and compose() fills `<site-slot name="site-path">` with the site path switcher and `<site-slot name="site-apps">` with the homepage list; an unlisted app's pages are `noindex`. Pages without a slot are unchanged. Earlier: site-shell is routed at `akshayprabhakant.com/_site/*` (composed pages load `/_site/<build>/` through `ASSET_BASE`) and the exact `akshayprabhakant.com/`, where it composes the GitHub Pages homepage and fails open to Pages. Earlier: added site-shell (`shell/`, `scripts/build-shell.ts`), the theme-only composition Worker. The package's exports are unchanged (`dist/` gains `apps.js`, which is not exported), so no tag is needed.
 - **0.2.0**: removed the Slate Light (`slate-light`) and Slate Dark (`slate-dark`) themes. The catalogue is now Classic Light and Classic Dark, with System as the default. A stored slate id falls back to System (Classic Light or Classic Dark through `prefers-color-scheme`). Every export and token name is unchanged, so an app bumps with no code change.
 - **0.1.0**: first release, with Classic Light, Classic Dark, Slate Light and Slate Dark.
 
@@ -374,4 +423,4 @@ npm test                 # build (tsc + generate dist/) and run unit tests (node
 npm run check:contrast   # the contrast gate
 ```
 
-Layout: `src/themes.ts` holds the catalogue, `src/apps.ts` the app list, `src/css.ts` generates the CSS, `src/contrast.ts` holds the gate, `src/boot.ts` the head script, `src/picker.ts` the custom element and `src/react.ts` the wrapper. `scripts/` writes the non-TS outputs into `dist/` and site-shell's build into `shell/generated/` and `shell/public/`. `shell/` holds the site-shell Worker (`worker.ts`, `compose.ts`, `nav.ts` for the slot markup, `preprod.ts` for what only the pre-prod copy does, `client/site.ts`, `wrangler.jsonc`) and its harness (`test-harness/`). `test/compose.test.ts` runs compose() in workerd through Miniflare; `test/nav.test.ts` checks the slot markup with jsdom.
+Layout: `src/themes.ts` holds the catalogue, `src/apps.ts` the app list, `src/css.ts` generates the CSS, `src/contrast.ts` holds the gate, `src/boot.ts` the head script, `src/picker.ts` the custom element and `src/react.ts` the wrapper. `scripts/` writes the non-TS outputs into `dist/` and site-shell's build into `shell/generated/` and `shell/public/`. `shell/` holds the site-shell Worker (`worker.ts`, `compose.ts`, `nav.ts` for the slot markup, `preprod.ts` for what only the pre-prod copy does, `releaseNotes.ts` for the release-notes page and `fonts/` for its fonts, `client/site.ts`, `wrangler.jsonc`) and its harness (`test-harness/`). `test/compose.test.ts` runs compose() in workerd through Miniflare; `test/nav.test.ts` checks the slot markup with jsdom; `test/release-notes.test.ts` checks the release-notes page's markup.

@@ -2,6 +2,8 @@
 //
 // - RPC: an app's Worker calls env.SHELL.compose(response, { app, assetBase })
 //   over a Service Binding and returns what comes back (see compose.ts).
+// - RPC: env.SHELL.releaseNotes(data, { app, path, icon, live }) answers an app's
+//   whole release-notes page (releaseNotes.ts).
 // - Static assets: /_site/<build>/… are files in shell/public/, served by the
 //   asset layer with a one-year immutable Cache-Control (public/_headers).
 //   fetch() below runs only for paths that are not files: a missing /_site/
@@ -24,6 +26,7 @@ import { WorkerEntrypoint } from 'cloudflare:workers';
 import { composeResponse, type Build, type ComposeOptions } from './compose';
 import generated from './generated/build.json';
 import { HOME_REQUEST_HEADERS, withRibbon } from './preprod';
+import { releaseNotesPage, type ReleaseNotesData, type ReleaseNotesOptions } from './releaseNotes';
 
 const build: Build & { apps: { json: string; etag: string } } = generated;
 /** What the pre-prod copy composes with: the same build plus the ribbon. */
@@ -74,6 +77,23 @@ export default class SiteShell extends WorkerEntrypoint<Env> {
 
   async compose(response: Response, opts: ComposeOptions): Promise<Response> {
     return composeResponse(response, { ...opts, assetBase: this.env.ASSET_BASE ?? opts.assetBase }, this.build());
+  }
+
+  /**
+   * An app's release-notes page, whole: the app passes its route and its notes
+   * as the tool's blocks, and gets back the page composed like any other of its
+   * pages. Throws on an unknown app or malformed input; the app then answers its
+   * own bare list (README, 'Release notes').
+   */
+  async releaseNotes(data: ReleaseNotesData | null, opts: ReleaseNotesOptions): Promise<Response> {
+    const assetBase = this.env.ASSET_BASE ?? '/_site/';
+    // Pre-prod runs what is not live yet, so nothing on it is marked "Live".
+    const live = this.env.PREPROD_HOST ? null : opts.live;
+    const html = releaseNotesPage(data, { ...opts, live }, `${assetBase}${build.id}/`);
+    const page = new Response(html, {
+      headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'public, max-age=0, must-revalidate' },
+    });
+    return composeResponse(page, { app: opts.app, assetBase }, this.build());
   }
 
   private build(): Build {

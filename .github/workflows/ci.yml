@@ -53,6 +53,8 @@ jobs:
         run: npm run test:picker
       - name: pre-prod ribbon at 1440 and 390x844 in both themes (headless Chrome; drawn, moves nothing, takes no clicks)
         run: npm run test:ribbon
+      - name: release-notes page at 1440, 390x844 and 360 in both themes (headless Chrome; layout, font, picker)
+        run: npm run test:notes
       - name: Bundle site-shell exactly as a deploy would, for the live Worker and for pre-prod (nothing is uploaded)
         env:
           WRANGLER_SEND_METRICS: 'false'
