@@ -1,5 +1,5 @@
 // The release-notes page of every app, drawn here and nowhere else. An app's
-// Worker calls env.SHELL.releaseNotes(data, { app, path, icon }) (worker.ts) and
+// Worker calls env.SHELL.releaseNotes(data, { app, path, icon, live }) (worker.ts) and
 // returns what comes back; it supplies its notes and no markup or CSS, so a
 // change to this file is a change to every app's page at the next release.
 //

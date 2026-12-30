@@ -216,7 +216,7 @@ It also fills two elements an app may place in its body, from the [app list](#th
 
 ### Release notes
 
-**An app's release-notes page is only ever drawn by `env.SHELL.releaseNotes()`** ([ADR 0007](docs/adr/0007-one-release-notes-page-drawn-by-site-shell.md)). This holds for every app, from its first versioned release. site-shell owns the whole page (`shell/releaseNotes.ts`): the head, the site row and trail, the theme picker, the title, the line "What has changed in …, newest first.", the blocks, "Last updated", "No release notes yet.", the footer, the CSS and the font. The look is its own: a blue title band, one row for each version with its lines beside it (below it at 760px and narrower), and a yellow footer with the app's name. It takes the page and text colours from the theme, and has a light and a dark form.
+**An app's release-notes page is only ever drawn by `env.SHELL.releaseNotes()`** ([ADR 0007](docs/adr/0007-one-release-notes-page-drawn-by-site-shell.md)). This holds for every app, from its first versioned release. site-shell owns the whole page (`shell/releaseNotes.ts`): the head, the site row and trail, the theme picker, the title, the line "What has changed in …, newest first.", the blocks, "Last updated", "No release notes yet.", the footer, the CSS and the fonts. The look is its own: a blue title band, one row for each version with its lines beside it (below it at 760px and narrower), and a yellow footer with the app's name. It takes the page and text colours from the theme, and has a light and a dark form.
 
 ```ts
 releaseNotes(
@@ -264,7 +264,7 @@ No app passes `live` yet, so no page shows the mark. Working out `live` needs th
 
 ### The app list
 
-`src/apps.ts` is the one place every app is listed: `id` (what the app's Worker passes as `compose({ app })`), `label`, `sentenceName` (the name as it reads in a sentence, "the Election Atlas", for the [release-notes page](#release-notes)), `path`, a one-line `blurb`, `gated` and `listed`. The first entry is the homepage, `home`, labelled "Home". Order there is order everywhere. The owner controls it: a change is a PR to this repository, and once it is [released](#releases) it reaches every composed page of the live site at its next view. `npm run build` rejects a list with a duplicate or malformed id, an empty label, a path that does not start with a single `/`, or a first entry that is not a listed `home` at `/`.
+`src/apps.ts` is the one place every app is listed: `id` (what the app's Worker passes as `compose({ app })`), `label`, `sentenceName` (the name as it reads in a sentence, "the Election Atlas", for the [release-notes page](#release-notes)), `path`, a one-line `blurb`, `gated` and `listed`. The first entry is the homepage, `home`, labelled "Home". Order there is order everywhere. The owner controls it: a change is a PR to this repository, and once it is [released](#releases) it reaches every composed page of the live site at its next view. `npm run build` rejects a list with a duplicate or malformed id, an empty label or `sentenceName`, a path that does not start with a single `/`, or a first entry that is not a listed `home` at `/`.
 
 | `listed` | The row on other apps and the homepage list | The app's own pages |
 |---|---|---|
