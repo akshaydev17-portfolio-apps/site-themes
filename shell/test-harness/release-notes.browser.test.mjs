@@ -28,7 +28,8 @@ const MEASURE = `(() => {
   const rows = (el) => { const range = document.createRange(); range.selectNodeContents(el); return new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size; };
   return {
     theme: document.documentElement.dataset.theme,
-    scrollWidth: document.documentElement.scrollWidth, innerWidth,
+    // the visible width: innerWidth also counts a scrollbar that takes room, as on Linux
+    scrollWidth: document.documentElement.scrollWidth, clientWidth: document.documentElement.clientWidth,
     fonts: [...new Set([...document.fonts].filter((f) => f.status === 'loaded').map((f) => f.family.replace(/"/g, '')))].sort(),
     h1: [...document.querySelectorAll('h1')].map((h) => h.textContent),
     background: getComputedStyle(document.body).backgroundColor,
@@ -78,15 +79,15 @@ test('the release-notes page at every width and theme', async (t) => {
           assert.equal(seen.theme, theme);
           assert.deepEqual(seen.fonts, ['Big Shoulders', 'League Gothic', 'Newsreader', 'Public Sans'], 'the page\'s own font files loaded');
           assert.deepEqual(seen.live.map((b) => [b.version, b.animation]), [[running, 'pulse']]);
-          assert.ok(seen.live[0].box.left >= 0 && seen.live[0].box.right <= seen.innerWidth, 'the label is on the screen');
+          assert.ok(seen.live[0].box.left >= 0 && seen.live[0].box.right <= seen.clientWidth, 'the label is on the screen');
           assert.deepEqual(seen.h1, ['Release notes']);
-          assert.equal(seen.scrollWidth, seen.innerWidth, 'no sideways page scroll, at the screen\'s width');
+          assert.equal(seen.scrollWidth, seen.clientWidth, 'no sideways page scroll');
           assert.equal(seen.blocks.length, which === 'v1' ? 2 : 1);
           for (const block of seen.blocks) {
             assert.equal(block.headingRows, 1, 'the heading is one line');
             if (size === '1440') assert.ok(block.heading.right <= block.lines.left, 'the heading stands beside its lines');
             else assert.ok(block.heading.bottom <= block.lines.top, 'the heading stands above its lines');
-            assert.ok(block.lines.right <= seen.innerWidth, 'the lines stay on the screen');
+            assert.ok(block.lines.right <= seen.clientWidth, 'the lines stay on the screen');
           }
           if (which === 'long') assert.ok(seen.blocks[0].lineRows[0] > 1, 'a long word wraps');
           backgrounds.add(`${theme} ${seen.background}`);
