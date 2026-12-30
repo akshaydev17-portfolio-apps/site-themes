@@ -116,7 +116,7 @@ jobs:
 
       - name: Release gate (production)
         if: env.ENVIRONMENT == 'production'
-        uses: akshaydev17-portfolio-apps/my-skills-package/actions/release-gate@v3.0.0
+        uses: akshaydev17-portfolio-apps/my-skills-package/actions/release-gate@v10.0.0
         with:
           sha: ${{ env.SHA }}
           wrangler: shell/wrangler.jsonc
@@ -135,14 +135,14 @@ jobs:
       # The harness under shell/test-harness/ holds other wrangler.jsonc files
       # that are never deployed, so the one Worker config is named.
       - name: Refuse a config whose pre-prod environment could touch a live resource
-        uses: akshaydev17-portfolio-apps/my-skills-package/actions/check-env@v3.0.0
+        uses: akshaydev17-portfolio-apps/my-skills-package/actions/check-env@v10.0.0
         with:
           domain: ${{ env.DOMAIN }}
           wrangler: shell/wrangler.jsonc
 
       - name: Refuse to deploy unless the pre-prod hostname is behind its sign-in app (preprod)
         if: env.ENVIRONMENT == 'preprod'
-        uses: akshaydev17-portfolio-apps/my-skills-package/actions/check-access@v3.0.0
+        uses: akshaydev17-portfolio-apps/my-skills-package/actions/check-access@v10.0.0
         with:
           env: preprod
           domain: ${{ env.DOMAIN }}
@@ -167,7 +167,7 @@ jobs:
           echo "url=$url" >> "$GITHUB_OUTPUT"
 
       - name: Cloudflare must say the Worker is running this commit
-        uses: akshaydev17-portfolio-apps/my-skills-package/actions/verify-deploy@v3.0.0
+        uses: akshaydev17-portfolio-apps/my-skills-package/actions/verify-deploy@v10.0.0
         with:
           env: ${{ env.ENVIRONMENT }}
           sha: ${{ env.SHA }}
