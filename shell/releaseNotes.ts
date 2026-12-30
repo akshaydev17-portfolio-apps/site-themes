@@ -10,7 +10,7 @@
 // own colours and type, and takes the surface and text colours from the theme.
 //
 // A pure string function, so it runs in Node tests as well as in the Worker.
-import { APPS, type App } from '../src/apps.js';
+import { APPS } from '../src/apps.js';
 import { escapeHtml, LOCAL_PATH } from './nav.js';
 
 /** One block of the page: the tool's releaseNoteBlocks() gives these (other fields are ignored). */
@@ -139,6 +139,7 @@ h2{font-family:'League Gothic',Impact,sans-serif;font-weight:400;font-size:clamp
 .release li{background:var(--surface-2);padding:18px 22px;font-size:18px;line-height:1.55;text-wrap:pretty;min-width:0;overflow-wrap:anywhere}
 .foot{background:var(--mark);color:var(--mark-ink);padding:32px var(--m)}
 .foot p{margin:0 0 16px;font-weight:600}
+.foot :focus-visible{outline-color:var(--mark-ink)}
 .foot a{color:inherit;text-decoration:none;font-size:clamp(45px,10.85vw,182px);text-transform:uppercase;display:block}
 @media(max-width:760px){.release{grid-template-columns:1fr}.head{position:static}}`;
 
@@ -146,10 +147,10 @@ h2{font-family:'League Gothic',Impact,sans-serif;font-weight:400;font-size:clamp
  * The page before compose(): it places the site-path slot and the theme picker,
  * which compose() fills, right after whose <meta charset> the theme goes.
  * `assets` is this build's asset directory ('/_site/<id>/'). Throws on an app
- * that is not listed or on malformed input. `apps` is for tests.
+ * that is not listed or on malformed input.
  */
-export function releaseNotesPage(data: ReleaseNotesData | null, opts: ReleaseNotesOptions, assets: string, apps: readonly App[] = APPS): string {
-  const app = apps.find((a) => a.id === opts.app);
+export function releaseNotesPage(data: ReleaseNotesData | null, opts: ReleaseNotesOptions, assets: string): string {
+  const app = APPS.find((a) => a.id === opts.app);
   if (!app) throw new Error(`release notes: unknown app: ${opts.app}`);
   const { path, icon } = opts;
   if (typeof path !== 'string' || !LOCAL_PATH.test(path)) throw new Error(`release notes: path must be a path on this site: ${path}`);
