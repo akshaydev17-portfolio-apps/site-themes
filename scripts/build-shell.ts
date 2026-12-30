@@ -1,6 +1,7 @@
 // Builds site-shell's static files and the data the Worker inlines:
 //
 //   shell/public/_site/<id>/site.js     the picker (esbuild bundle of shell/client/site.ts)
+//   shell/public/_site/<id>/*.woff2     the release-notes page's fonts (shell/fonts/)
 //   shell/public/_headers               one-year immutable caching for /_site/*
 //   shell/generated/build.json          { id, inline, scripts, apps } read by the Worker
 //
@@ -14,9 +15,10 @@
 // stay in public/_site/, so a page composed just before a deploy still finds its
 // files (see shell-builds.ts).
 import { createHash } from 'node:crypto';
-import { mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { build as esbuild, transform } from 'esbuild';
+import { FONTS } from '../shell/releaseNotes.js';
 import { APPS, validateApps } from '../src/apps.js';
 import { buildBootScript } from '../src/boot.js';
 import { generateCss, themeDeclarations } from '../src/css.js';
@@ -53,10 +55,15 @@ const bundle = await esbuild({
 });
 const siteJs = bundle.outputFiles[0].text;
 
-const id = createHash('sha256').update(inline).update('\0').update(siteJs).digest('hex').slice(0, 12);
+const fonts = FONTS.map(({ file }) => ({ file, bytes: readFileSync(new URL(`fonts/${file}`, shell)) }));
+
+const hash = createHash('sha256').update(inline).update('\0').update(siteJs);
+for (const { bytes } of fonts) hash.update('\0').update(bytes);
+const id = hash.digest('hex').slice(0, 12);
 
 mkdirSync(new URL(`${id}/`, site), { recursive: true });
 writeFileSync(new URL(`${id}/site.js`, site), siteJs);
+for (const { file, bytes } of fonts) writeFileSync(new URL(`${id}/${file}`, site), bytes);
 writeFileSync(
   new URL('public/_headers', shell),
   ['/_site/*', '  Cache-Control: public, max-age=31536000, immutable', '  X-Content-Type-Options: nosniff', ''].join('\n'),
@@ -81,4 +88,4 @@ writeFileSync(new URL('generated/build.json', shell), JSON.stringify({ id, inlin
 const base = THEMES.find((t) => t.id === BASE_THEME_ID)!;
 writeFileSync(new URL('generated/fallback.css', shell), `/* site-shell fallback: Classic Light when the shared tokens are missing. */\n${block(':where(:root)', base)}\n`);
 
-console.log(`site-shell build ${id}: inline ${Buffer.byteLength(inline)} B, site.js ${Buffer.byteLength(siteJs)} B; kept ${kept.join(', ')}`);
+console.log(`site-shell build ${id}: inline ${Buffer.byteLength(inline)} B, site.js ${Buffer.byteLength(siteJs)} B, fonts ${fonts.reduce((sum, f) => sum + f.bytes.byteLength, 0)} B; kept ${kept.join(', ')}`);

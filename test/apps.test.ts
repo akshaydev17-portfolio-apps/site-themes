@@ -32,8 +32,15 @@ test('labels are sentence case and every app has a one-line blurb', () => {
   }
 });
 
+test('every app has the name as it reads in the release-notes intro', () => {
+  assert.deepEqual(
+    APPS.map((a) => a.sentenceName),
+    ['this site', 'the AI Digest', 'the Quiz Room', 'Graph Notes', 'the Election Atlas', 'Time Track'],
+  );
+});
+
 test('validateApps rejects a list site-shell cannot render', () => {
-  const app = (over: Partial<App>): App => ({ id: 'x', label: 'X', path: '/x', blurb: 'X', gated: false, listed: true, ...over });
+  const app = (over: Partial<App>): App => ({ id: 'x', label: 'X', sentenceName: 'X', path: '/x', blurb: 'X', gated: false, listed: true, ...over });
   const home = APPS[0];
   const bad: [string, App[]][] = [
     ['duplicate id', [home, app({}), app({ path: '/y' })]],
@@ -41,6 +48,7 @@ test('validateApps rejects a list site-shell cannot render', () => {
     ['relative path', [home, app({ path: 'x' })]],
     ['protocol-relative path', [home, app({ path: '//evil.example/' })]],
     ['empty label', [home, app({ label: ' ' })]],
+    ['empty sentence name', [home, app({ sentenceName: ' ' })]],
     ['home not first', [app({}), home]],
     ['home unlisted', [{ ...home, listed: false }]],
   ];

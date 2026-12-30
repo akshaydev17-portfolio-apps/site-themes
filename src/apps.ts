@@ -15,6 +15,8 @@ export interface App {
   id: string;
   /** The name the site row and the homepage list show, in sentence case. */
   label: string;
+  /** The name as it reads inside a sentence, after "changed in" (the release-notes page). */
+  sentenceName: string;
   /** The app's root on akshayprabhakant.com: a path starting with '/'. */
   path: string;
   /** One line under the name in the homepage list. */
@@ -29,12 +31,12 @@ export interface App {
 export const HOME_ID = 'home';
 
 export const APPS: readonly App[] = [
-  { id: HOME_ID, label: 'Home', path: '/', blurb: 'Work, research and contact', gated: false, listed: true },
-  { id: 'chat', label: 'AI Digest', path: '/chat-archives', blurb: 'AI chat sessions filed as a newspaper', gated: false, listed: true },
-  { id: 'quiz', label: 'Quiz Room', path: '/quiz', blurb: 'Timed multiple-choice quizzes', gated: false, listed: true },
-  { id: 'graph', label: 'Graph Notes', path: '/graph/', blurb: 'Personal notes as a linked graph', gated: false, listed: true },
-  { id: 'atlas', label: 'Election Atlas', path: '/elections/', blurb: 'Election results by country', gated: false, listed: true },
-  { id: 'time-track', label: 'Time Track', path: '/time-track', blurb: 'Multi-timer day tracker', gated: false, listed: true },
+  { id: HOME_ID, label: 'Home', sentenceName: 'this site', path: '/', blurb: 'Work, research and contact', gated: false, listed: true },
+  { id: 'chat', label: 'AI Digest', sentenceName: 'the AI Digest', path: '/chat-archives', blurb: 'AI chat sessions filed as a newspaper', gated: false, listed: true },
+  { id: 'quiz', label: 'Quiz Room', sentenceName: 'the Quiz Room', path: '/quiz', blurb: 'Timed multiple-choice quizzes', gated: false, listed: true },
+  { id: 'graph', label: 'Graph Notes', sentenceName: 'Graph Notes', path: '/graph/', blurb: 'Personal notes as a linked graph', gated: false, listed: true },
+  { id: 'atlas', label: 'Election Atlas', sentenceName: 'the Election Atlas', path: '/elections/', blurb: 'Election results by country', gated: false, listed: true },
+  { id: 'time-track', label: 'Time Track', sentenceName: 'Time Track', path: '/time-track', blurb: 'Multi-timer day tracker', gated: false, listed: true },
 ];
 
 /** The same pattern compose() applies to its `app` option. */
@@ -49,6 +51,7 @@ export function validateApps(apps: readonly App[]): void {
     ids.add(app.id);
     if (!/^\/(?!\/)/.test(app.path)) throw new Error(`${app.id}: path must start with a single '/': ${app.path}`);
     if (!app.label.trim()) throw new Error(`${app.id}: empty label`);
+    if (!app.sentenceName.trim()) throw new Error(`${app.id}: empty sentenceName`);
   }
   const home = apps[0];
   if (home?.id !== HOME_ID || home.path !== '/') throw new Error(`the first app must be '${HOME_ID}' at '/'`);

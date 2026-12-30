@@ -27,9 +27,9 @@ export interface Crumb {
 /** What a screen reader hears after a gated app's name. Nothing is drawn for it. */
 export const GATED_TEXT = ' (sign-in required)';
 // A same-origin path: one leading '/', never '//' or '/\' (both leave the origin), no whitespace.
-const LOCAL_PATH = /^\/(?![/\\])[^\s\\]*$/;
+export const LOCAL_PATH = /^\/(?![/\\])[^\s\\]*$/;
 
-const escapeHtml = (s: string) =>
+export const escapeHtml = (s: string) =>
   s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
 /** Whether compose() should mark this app's pages noindex. Unknown ids are not. */

@@ -3,6 +3,8 @@ export interface App {
     id: string;
     /** The name the site row and the homepage list show, in sentence case. */
     label: string;
+    /** The name as it reads inside a sentence, after "changed in" (the release-notes page). */
+    sentenceName: string;
     /** The app's root on akshayprabhakant.com: a path starting with '/'. */
     path: string;
     /** One line under the name in the homepage list. */
